@@ -10,7 +10,8 @@ public enum OperationType {
     GROUP_GRANT("group_grant"),
     GROUP_REVOKE("group_revoke"),
     KIT_CREDIT("kit_credit"),
-    CHUNK_LOADER_CREDIT("chunk_loader_credit");
+    CHUNK_LOADER_CREDIT("chunk_loader_credit"),
+    SPAWN_TELEPORT("spawn_teleport");
 
     private final String wire;
 

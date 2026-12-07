@@ -24,6 +24,12 @@ import java.util.concurrent.TimeUnit;
  */
 public class SemanticExecutorService {
 
+    private com.azuriom.azlink.common.spawn.ReflectiveSpawnTeleport spawnTeleport;
+
+    public void useSpawnTeleport(com.azuriom.azlink.common.spawn.ReflectiveSpawnTeleport backend) {
+        this.spawnTeleport = backend;
+    }
+
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
 
     private final AzLinkPlugin plugin;
@@ -79,6 +85,7 @@ public class SemanticExecutorService {
             if (this.plugin.getPlatformKitPublisher() != null && this.privilegeBackend == null)
                 this.config.limitToKitOperations();
             this.config.setChunkLoaderSupport(this.chunkLoaderHandler != null);
+            this.config.setSpawnTeleportSupport(this.spawnTeleport != null);
             CapabilityKeys.Resolution capabilities = CapabilityKeys.resolve(
                     this.config.getSupportedCapabilities(), this.luckPermsAcceptAllCapabilities);
             this.config.setSupportedCapabilities(capabilities.getAdvertised());
@@ -90,8 +97,9 @@ public class SemanticExecutorService {
             this.executor.useKitRedeemHandler(this.kitRedeemHandler);
             this.executor.useKitCreditHandler(this.kitCreditHandler);
             this.executor.useChunkLoaderHandler(this.chunkLoaderHandler);
+            this.executor.useSpawnTeleportHandler(this.spawnTeleport);
             OperationsApiClient client = new HttpOperationsClient(this.plugin, this.config);
-            this.pollTask = new SemanticPollTask(this.plugin, this.executor, client);
+            this.pollTask = new SemanticPollTask(this.plugin, this.executor, client, this.spawnTeleport);
 
             if (!this.config.isEnabled()) {
                 this.plugin.getLogger().info("[SemanticExecutor] disabled via executor.json");

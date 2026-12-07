@@ -103,9 +103,17 @@ public class ExecutorConfig {
 
     /** Advertise only a real installed backend, including when upgrading an existing config. */
     public void setChunkLoaderSupport(boolean supported) {
+        setOperationSupport("chunk_loader_credit", supported);
+    }
+
+    public void setSpawnTeleportSupport(boolean supported) {
+        setOperationSupport("spawn_teleport", supported);
+    }
+
+    private void setOperationSupport(String type, boolean supported) {
         List<String> types = new ArrayList<String>(getSupportedOperationTypes());
-        types.removeAll(Collections.singleton("chunk_loader_credit"));
-        if (supported) types.add("chunk_loader_credit");
+        types.removeAll(Collections.singleton(type));
+        if (supported) types.add(type);
         this.supportedOperationTypes = types;
     }
 

@@ -11,6 +11,7 @@ import cpw.mods.fml.common.gameevent.TickEvent;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.network.NetHandlerPlayClient;
 import net.minecraft.client.renderer.*;
 import net.minecraft.client.renderer.entity.RenderItem;
 import net.minecraft.client.shader.Framebuffer;
@@ -27,7 +28,7 @@ import javax.imageio.ImageIO;
 @SideOnly(Side.CLIENT)
 public final class LegacyIconClient {
     private final Queue<ItemIconRenderRequest> requests = new ConcurrentLinkedQueue<ItemIconRenderRequest>();
-    private Object connection;
+    private NetHandlerPlayClient connection;
     public static void init() {
         LegacyIconClient worker = new LegacyIconClient();
         LegacyItemIcons.clientHandler(request -> { if (worker.requests.size() < 4) worker.requests.add(request); });
@@ -36,8 +37,17 @@ public final class LegacyIconClient {
     @SubscribeEvent public void tick(TickEvent.ClientTickEvent event) {
         if (event.phase != TickEvent.Phase.END) return;
         Minecraft mc = Minecraft.getMinecraft();
-        if (mc.thePlayer == null || mc.theWorld == null) { connection = null; requests.clear(); return; }
-        if (connection != mc.getNetHandler()) { connection = mc.getNetHandler(); requests.clear(); LegacyItemIcons.advertise(); }
+        NetHandlerPlayClient handler = mc.getNetHandler();
+        if (handler == null || mc.theWorld == null) {
+            connection = null;
+            requests.clear();
+            return;
+        }
+        if (connection != handler) {
+            connection = handler;
+            requests.clear();
+            LegacyItemIcons.advertise(handler.getNetworkManager());
+        }
         ItemIconRenderRequest request = requests.poll();
         if (request == null) return;
         List<IconRenderResult> icons = new ArrayList<IconRenderResult>();
@@ -47,13 +57,27 @@ public final class LegacyIconClient {
                 ItemStack stack = LegacyKitItems.decode(item.getItemStackBytes());
                 byte[] png = render(mc, stack);
                 IconContentAddressing.validatePng(png);
-                String name = request.getProtocolVersion() == ItemIconRenderProtocol.LOCALIZED_NAMES_VERSION
+                String name = ItemIconRenderProtocol.hasLocalizedNames(request.getProtocolVersion())
                         ? stack.getDisplayName() : null;
-                icons.add(IconRenderResult.rendered(item.getRenderKey(), png, IconContentAddressing.sha256Hex(png), name));
+                List<String> tooltip = ItemIconRenderProtocol.hasTooltips(request.getProtocolVersion())
+                        ? captureTooltip(mc, stack) : Collections.<String>emptyList();
+                icons.add(IconRenderResult.rendered(item.getRenderKey(), png,
+                        IconContentAddressing.sha256Hex(png), name, tooltip));
             } catch (Exception failed) { icons.add(IconRenderResult.failed(item.getRenderKey(), "render_failed")); }
         }
         LegacyItemIcons.respond(new ItemIconRenderResponse(request.getRequestId(), request.getProtocolVersion(), VersionInfo.VERSION, icons));
     }
+
+    @SuppressWarnings("unchecked") // Forge 1.7.10 uses a raw List for tooltip strings.
+    private static List<String> captureTooltip(Minecraft mc, ItemStack stack) {
+        try {
+            return stack.getTooltip(mc.thePlayer, false);
+        } catch (RuntimeException ignored) {
+            // A mod's tooltip hook can fail while the item icon and name are still valid.
+            return Collections.emptyList();
+        }
+    }
+
     private static byte[] render(Minecraft mc, ItemStack stack) throws Exception {
         if (!OpenGlHelper.isFramebufferEnabled()) throw new IllegalStateException("Framebuffer unavailable");
         int size = ItemIconRenderProtocol.ICON_SIZE;

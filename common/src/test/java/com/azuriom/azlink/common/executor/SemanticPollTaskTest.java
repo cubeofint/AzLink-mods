@@ -16,6 +16,8 @@ import com.azuriom.azlink.common.platform.PlatformInfo;
 import com.azuriom.azlink.common.platform.PlatformType;
 import com.azuriom.azlink.common.scheduler.CancellableTask;
 import com.azuriom.azlink.common.scheduler.SchedulerAdapter;
+import com.azuriom.azlink.common.spawn.ReflectiveSpawnTeleport;
+import com.google.gson.Gson;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -30,6 +32,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class SemanticPollTaskTest {
@@ -40,6 +43,7 @@ class SemanticPollTaskTest {
     private FakeClient client;
     private SemanticPollTask task;
     private SemanticExecutor executor;
+    private AzLinkPlugin plugin;
 
     @BeforeEach
     void setUp() throws Exception {
@@ -49,11 +53,36 @@ class SemanticPollTaskTest {
         EntitlementVersionLedger versions = new EntitlementVersionLedger(this.tempDir.resolve("ver.json"));
         this.executor = new SemanticExecutor(OperationFixtures.configWithFly(), ops, versions, logger);
 
-        AzLinkPlugin plugin = new AzLinkPlugin(new FakePlatform(this.tempDir, logger));
-        plugin.getConfig().setSiteUrl("https://example.test");
-        plugin.getConfig().setSiteKey("test-token");
+        this.plugin = new AzLinkPlugin(new FakePlatform(this.tempDir, logger));
+        this.plugin.getConfig().setSiteUrl("https://example.test");
+        this.plugin.getConfig().setSiteKey("test-token");
 
-        this.task = new SemanticPollTask(plugin, this.executor, this.client);
+        this.task = new SemanticPollTask(this.plugin, this.executor, this.client);
+    }
+
+    @Test
+    void spawnTypeIsAdvertisedOnlyAfterNegotiation() throws Exception {
+        this.executor.getConfig().setSpawnTeleportSupport(true);
+        this.task = new SemanticPollTask(this.plugin, this.executor, this.client, ReflectiveSpawnTeleport.find("gto"));
+
+        this.task.pollOnce().get(5, TimeUnit.SECONDS);
+        assertTrue(this.client.lastPollRequest.getSupportedOperationTypes().contains("kit_redeem"));
+        assertFalse(this.client.lastPollRequest.getSupportedOperationTypes().contains("spawn_teleport"));
+
+        PollResponse upgraded = new Gson().fromJson(
+                "{\"protocol_version\":1,\"profile_spawn_v1\":true,\"operations\":[]}", PollResponse.class);
+        this.client.nextPoll = OperationsApiClient.PollResult.success(200, upgraded);
+        this.task.pollOnce().get(5, TimeUnit.SECONDS);
+        assertFalse(this.client.lastPollRequest.getSupportedOperationTypes().contains("spawn_teleport"));
+        this.task.pollOnce().get(5, TimeUnit.SECONDS);
+        assertTrue(this.client.lastPollRequest.getSupportedOperationTypes().contains("spawn_teleport"));
+        assertTrue(this.client.lastPollRequest.getSupportedCapabilities().contains("profile_spawn.gto.main"));
+
+        this.client.nextPoll = OperationsApiClient.PollResult.httpError(422, "unknown operation type");
+        this.task.pollOnce().get(5, TimeUnit.SECONDS);
+        this.task.pollOnce().get(5, TimeUnit.SECONDS);
+        assertTrue(this.client.lastPollRequest.getSupportedOperationTypes().contains("kit_redeem"));
+        assertFalse(this.client.lastPollRequest.getSupportedOperationTypes().contains("spawn_teleport"));
     }
 
     @Test

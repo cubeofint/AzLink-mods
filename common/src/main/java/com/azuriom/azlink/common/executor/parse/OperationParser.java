@@ -96,6 +96,13 @@ public class OperationParser {
                 } catch (IllegalArgumentException invalid) {
                     return ExecutionResult.of(OperationResultCode.FAILED, invalid.getMessage());
                 }
+            case SPAWN_TELEPORT:
+                try {
+                    com.azuriom.azlink.common.spawn.SpawnTeleportRequest.parse(operation);
+                    return ExecutionResult.of(OperationResultCode.SUCCEEDED);
+                } catch (IllegalArgumentException invalid) {
+                    return ExecutionResult.of(OperationResultCode.FAILED, invalid.getMessage());
+                }
             default:
                 return ExecutionResult.of(OperationResultCode.FAILED, "unhandled type " + type);
         }

@@ -93,6 +93,10 @@ public class SemanticExecutor {
         if (handler != null) this.handlers.put(OperationType.CHUNK_LOADER_CREDIT, handler);
     }
 
+    public void useSpawnTeleportHandler(OperationHandler handler) {
+        if (handler != null) this.handlers.put(OperationType.SPAWN_TELEPORT, handler);
+    }
+
     public ExecutorConfig getConfig() {
         return this.config;
     }

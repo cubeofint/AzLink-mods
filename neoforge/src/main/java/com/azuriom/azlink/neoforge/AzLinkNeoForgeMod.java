@@ -81,6 +81,7 @@ public final class AzLinkNeoForgeMod implements AzLinkPlatform {
                 uuid -> this.server == null ? null : this.server.getPlayerList().getPlayer(uuid)
         ));
         installSemanticBackends();
+        this.plugin.installSpawnTeleport("atm10");
         this.plugin.init();
     }
 

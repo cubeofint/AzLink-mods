@@ -315,6 +315,10 @@ public class AzLinkPlugin {
         return this.platformKitPublisher;
     }
 
+    public void installSpawnTeleport(String game) {
+        this.semanticExecutorService.useSpawnTeleport(com.azuriom.azlink.common.spawn.ReflectiveSpawnTeleport.find(game));
+    }
+
     public KitManifestVersionStore getKitManifestVersionStore() {
         return this.kitManifestVersionStore;
     }

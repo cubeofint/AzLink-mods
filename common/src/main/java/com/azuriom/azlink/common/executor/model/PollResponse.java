@@ -22,6 +22,9 @@ public class PollResponse {
     @SerializedName("has_more")
     private Boolean hasMore;
 
+    @SerializedName("profile_spawn_v1")
+    private boolean profileSpawn;
+
     @SerializedName("compatibility_errors")
     private List<JsonObject> compatibilityErrors;
 
@@ -47,6 +50,10 @@ public class PollResponse {
 
     public Boolean getHasMore() {
         return this.hasMore;
+    }
+
+    public boolean supportsProfileSpawn() {
+        return this.profileSpawn;
     }
 
     public List<JsonObject> getCompatibilityErrors() {

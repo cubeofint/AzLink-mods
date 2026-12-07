@@ -5,7 +5,9 @@ import com.azuriom.azlink.common.executor.client.OperationsApiClient;
 import com.azuriom.azlink.common.executor.model.AckRequest;
 import com.azuriom.azlink.common.executor.model.PollRequest;
 import com.azuriom.azlink.common.executor.model.PollResponse;
+import com.azuriom.azlink.common.executor.model.OperationType;
 import com.azuriom.azlink.common.executor.model.ShopOperation;
+import com.azuriom.azlink.common.spawn.ReflectiveSpawnTeleport;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -19,11 +21,19 @@ public class SemanticPollTask implements Runnable {
     private final AzLinkPlugin plugin;
     private final SemanticExecutor executor;
     private final OperationsApiClient client;
+    private final ReflectiveSpawnTeleport spawnTeleport;
+    private volatile boolean siteSupportsSpawn;
 
     public SemanticPollTask(AzLinkPlugin plugin, SemanticExecutor executor, OperationsApiClient client) {
+        this(plugin, executor, client, null);
+    }
+
+    public SemanticPollTask(AzLinkPlugin plugin, SemanticExecutor executor, OperationsApiClient client,
+                            ReflectiveSpawnTeleport spawnTeleport) {
         this.plugin = plugin;
         this.executor = executor;
         this.client = client;
+        this.spawnTeleport = spawnTeleport;
     }
 
     @Override
@@ -40,11 +50,21 @@ public class SemanticPollTask implements Runnable {
         }
 
         ExecutorConfig config = this.executor.getConfig();
+        List<String> types = new ArrayList<String>(config.getSupportedOperationTypes());
+        List<String> capabilities = new ArrayList<String>(config.getSupportedCapabilities());
+        // A previous site validates operation types by enum. Advertise the extension only after negotiation.
+        String spawnCapability = this.siteSupportsSpawn && this.spawnTeleport != null
+                ? this.spawnTeleport.capability() : null;
+        if (spawnCapability == null) {
+            types.remove(OperationType.SPAWN_TELEPORT.toWire());
+        } else {
+            capabilities.add(spawnCapability);
+        }
         PollRequest request = new PollRequest(
                 config.getProtocolVersion(),
                 config.getExecutorVersion(),
-                new ArrayList<String>(config.getSupportedOperationTypes()),
-                new ArrayList<String>(config.getSupportedCapabilities()),
+                types,
+                capabilities,
                 config.getMaxBatch()
         );
 
@@ -61,6 +81,7 @@ public class SemanticPollTask implements Runnable {
                         ? pollResult.getError().getMessage()
                         : ("HTTP " + status + (body != null && !body.isEmpty() ? " " + body : ""));
                 if (status == 422) {
+                    this.siteSupportsSpawn = false;
                     this.plugin.getLogger().warn("[SemanticExecutor] poll validation error: " + detail);
                 } else if (status >= 500) {
                     this.plugin.getLogger().warn("[SemanticExecutor] poll server error (retry next cycle): "
@@ -80,6 +101,7 @@ public class SemanticPollTask implements Runnable {
                 return CompletableFuture.completedFuture(null);
             }
 
+            this.siteSupportsSpawn = response.supportsProfileSpawn();
             List<ShopOperation> operations = response.getOperations();
             if (operations.isEmpty()) {
                 return CompletableFuture.completedFuture(null);
