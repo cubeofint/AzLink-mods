@@ -80,6 +80,7 @@ public class AzLinkPlugin {
     private PluginConfig config = new PluginConfig(null, null);
     private HttpServer httpServer;
     private Path configFile;
+    private boolean spawnTeleportOnly;
 
     private boolean logCpuError = true;
 
@@ -128,7 +129,10 @@ public class AzLinkPlugin {
             return;
         }
 
-        this.configFile = this.platform.getDataDirectory().resolve("config.json");
+        Path dataDirectory = this.platform.getDataDirectory();
+        Path spawnLink = dataDirectory.resolve("spawn-teleport-link.json");
+        this.spawnTeleportOnly = Files.exists(spawnLink);
+        this.configFile = this.spawnTeleportOnly ? spawnLink : dataDirectory.resolve("config.json");
 
         try (BufferedReader reader = Files.newBufferedReader(this.configFile)) {
             this.config = GSON.fromJson(reader, PluginConfig.class);
@@ -136,6 +140,11 @@ public class AzLinkPlugin {
             // ignore, not setup yet
         } catch (IOException e) {
             getLogger().error("Error while loading configuration", e);
+            return;
+        }
+
+        if (this.spawnTeleportOnly) {
+            this.semanticExecutorService.start();
             return;
         }
 
@@ -182,6 +191,9 @@ public class AzLinkPlugin {
     }
 
     public void restartHttpServer() {
+        if (this.spawnTeleportOnly) {
+            return;
+        }
         if (this.httpServer != null) {
             this.httpServer.stop();
         }
@@ -241,6 +253,9 @@ public class AzLinkPlugin {
     }
 
     public CompletableFuture<Void> fetch() {
+        if (this.spawnTeleportOnly) {
+            return CompletableFuture.completedFuture(null);
+        }
         return this.fetcherTask.fetch();
     }
 
@@ -312,7 +327,7 @@ public class AzLinkPlugin {
     }
 
     public com.azuriom.azlink.common.kits.PlatformKitPublisher getPlatformKitPublisher() {
-        return this.platformKitPublisher;
+        return this.spawnTeleportOnly ? null : this.platformKitPublisher;
     }
 
     public void installSpawnTeleport(String game) {
@@ -354,6 +369,10 @@ public class AzLinkPlugin {
 
     public boolean isConfigured() {
         return this.config != null && this.config.isValid();
+    }
+
+    public boolean isSpawnTeleportOnly() {
+        return this.spawnTeleportOnly;
     }
 
     public static Gson getGson() {

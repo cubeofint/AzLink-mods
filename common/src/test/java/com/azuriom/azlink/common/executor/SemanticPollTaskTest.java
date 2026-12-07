@@ -22,6 +22,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -83,6 +85,37 @@ class SemanticPollTaskTest {
         this.task.pollOnce().get(5, TimeUnit.SECONDS);
         assertTrue(this.client.lastPollRequest.getSupportedOperationTypes().contains("kit_redeem"));
         assertFalse(this.client.lastPollRequest.getSupportedOperationTypes().contains("spawn_teleport"));
+    }
+
+    @Test
+    void spawnOnlyPollIsScopedFromTheFirstRequest() throws Exception {
+        Files.write(this.tempDir.resolve("spawn-teleport-link.json"), Collections.singletonList(
+                "{\"siteUrl\":\"https://example.test\",\"siteKey\":\"test-token\"}"),
+                StandardCharsets.UTF_8);
+        this.plugin.installSpawnTeleport("gto");
+        this.plugin.init();
+        this.plugin.fetch().get(5, TimeUnit.SECONDS);
+
+        this.task.pollOnce().get(5, TimeUnit.SECONDS);
+        assertEquals(0, this.client.pollCount);
+
+        this.task = new SemanticPollTask(this.plugin, this.executor, this.client, ReflectiveSpawnTeleport.find("gto"));
+        PollResponse response = new Gson().fromJson(
+                "{\"protocol_version\":1,\"profile_spawn_v1\":true,\"operations\":[]}", PollResponse.class);
+        response.getOperations().add(OperationFixtures.kitRedeem(
+                "21212121-2121-2121-2121-212121212121",
+                "22222222-2222-2222-2222-222222222222",
+                OperationFixtures.HASH_A, 1));
+        this.client.nextPoll = OperationsApiClient.PollResult.success(200, response);
+
+        this.task.pollOnce().get(5, TimeUnit.SECONDS);
+
+        assertEquals(Collections.singletonList("spawn_teleport"),
+                this.client.lastPollRequest.getSupportedOperationTypes());
+        assertEquals(Collections.singletonList("profile_spawn.gto.main"),
+                this.client.lastPollRequest.getSupportedCapabilities());
+        assertEquals(0, this.executor.getMockApplyCount());
+        assertTrue(this.client.acks.isEmpty());
     }
 
     @Test

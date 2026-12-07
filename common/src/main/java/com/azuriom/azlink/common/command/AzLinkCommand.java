@@ -37,6 +37,13 @@ public class AzLinkCommand {
             return;
         }
 
+        if (this.plugin.isSpawnTeleportOnly()
+                && (args.length == 0 || !("setup".equalsIgnoreCase(args[0]) || "status".equalsIgnoreCase(args[0])))) {
+            sender.sendMessage(TextComponent.text(
+                    "Spawn-only mode. Available commands: /azlink setup and /azlink status.", TextColor.GRAY));
+            return;
+        }
+
         if (args.length == 0) {
             sendUsage(sender);
             return;

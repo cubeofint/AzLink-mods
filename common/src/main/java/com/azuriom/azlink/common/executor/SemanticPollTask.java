@@ -10,6 +10,7 @@ import com.azuriom.azlink.common.executor.model.ShopOperation;
 import com.azuriom.azlink.common.spawn.ReflectiveSpawnTeleport;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 
@@ -50,15 +51,27 @@ public class SemanticPollTask implements Runnable {
         }
 
         ExecutorConfig config = this.executor.getConfig();
-        List<String> types = new ArrayList<String>(config.getSupportedOperationTypes());
-        List<String> capabilities = new ArrayList<String>(config.getSupportedCapabilities());
-        // A previous site validates operation types by enum. Advertise the extension only after negotiation.
-        String spawnCapability = this.siteSupportsSpawn && this.spawnTeleport != null
+        boolean spawnOnly = this.plugin.isSpawnTeleportOnly();
+        // A dedicated spawn poller targets a site with spawn support already installed.
+        String spawnCapability = (spawnOnly || this.siteSupportsSpawn) && this.spawnTeleport != null
                 ? this.spawnTeleport.capability() : null;
-        if (spawnCapability == null) {
-            types.remove(OperationType.SPAWN_TELEPORT.toWire());
+        List<String> types;
+        List<String> capabilities;
+        if (spawnOnly) {
+            if (spawnCapability == null) {
+                return CompletableFuture.completedFuture(null);
+            }
+            types = Collections.singletonList(OperationType.SPAWN_TELEPORT.toWire());
+            capabilities = Collections.singletonList(spawnCapability);
         } else {
-            capabilities.add(spawnCapability);
+            types = new ArrayList<String>(config.getSupportedOperationTypes());
+            capabilities = new ArrayList<String>(config.getSupportedCapabilities());
+            // Legacy sites validate operation types by enum. Advertise the extension after negotiation.
+            if (spawnCapability == null) {
+                types.remove(OperationType.SPAWN_TELEPORT.toWire());
+            } else {
+                capabilities.add(spawnCapability);
+            }
         }
         PollRequest request = new PollRequest(
                 config.getProtocolVersion(),
@@ -102,6 +115,9 @@ public class SemanticPollTask implements Runnable {
             }
 
             this.siteSupportsSpawn = response.supportsProfileSpawn();
+            if (spawnOnly && !this.siteSupportsSpawn) {
+                return CompletableFuture.completedFuture(null);
+            }
             List<ShopOperation> operations = response.getOperations();
             if (operations.isEmpty()) {
                 return CompletableFuture.completedFuture(null);
@@ -112,7 +128,9 @@ public class SemanticPollTask implements Runnable {
 
             CompletableFuture<Void> chain = CompletableFuture.completedFuture(null);
             for (ShopOperation operation : operations) {
-                chain = chain.thenCompose(v -> processAndAck(operation));
+                if (!spawnOnly || operation.getOperationType() == OperationType.SPAWN_TELEPORT) {
+                    chain = chain.thenCompose(v -> processAndAck(operation));
+                }
             }
             return chain;
         });

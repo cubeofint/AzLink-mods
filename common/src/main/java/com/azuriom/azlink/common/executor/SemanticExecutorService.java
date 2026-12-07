@@ -111,13 +111,18 @@ public class SemanticExecutorService {
             this.scheduled = this.plugin.getScheduler().scheduleAsyncRepeating(
                     this.pollTask, initialDelayMs, intervalSec * 1000L, TimeUnit.MILLISECONDS);
 
-            this.plugin.getLogger().info("[SemanticExecutor] started executor "
-                    + (this.privilegeBackend == null ? (this.plugin.getPlatformKitPublisher() == null ? "mock-privileges " : "kit-only ") : "luckperms ")
+            boolean spawnOnly = this.plugin.isSpawnTeleportOnly();
+            String mode = "spawn-only";
+            if (!spawnOnly) {
+                mode = this.privilegeBackend != null ? "luckperms"
+                        : (this.plugin.getPlatformKitPublisher() == null ? "mock-privileges" : "kit-only");
+            }
+            this.plugin.getLogger().info("[SemanticExecutor] started executor " + mode + " "
                     + this.config.getExecutorVersion()
                     + " protocol=" + this.config.getProtocolVersion()
                     + " poll=" + intervalSec + "s"
                     + " max_batch=" + this.config.getMaxBatch()
-                    + " chunk_loaders=" + (this.chunkLoaderHandler != null)
+                    + " chunk_loaders=" + (!spawnOnly && this.chunkLoaderHandler != null)
                     + (this.plugin.isConfigured() ? "" : " (waiting for site link)"));
         } catch (IOException e) {
             this.plugin.getLogger().error("[SemanticExecutor] failed to start", e);
