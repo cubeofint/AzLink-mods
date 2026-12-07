@@ -39,6 +39,35 @@ class SemanticExecutorTest {
     }
 
     @Test
+    void recoveryAndNormalQueueShareTheSameReceipt() {
+        ShopOperation operation = OperationFixtures.kitRedeem(
+                "21212121-2121-2121-2121-212121212121",
+                "22222222-2222-2222-2222-222222222222", OperationFixtures.HASH_A, 1);
+        assertEquals(OperationResultCode.SUCCEEDED, this.executor.recover(operation).getResultCode());
+        assertEquals(OperationResultCode.ALREADY_APPLIED, this.executor.process(operation).getResult().getResultCode());
+        assertEquals(1, this.executor.getMockApplyCount());
+    }
+
+    @Test
+    void recoveryFailureAfterGameEffectBlocksASecondGrantAfterRestart() throws Exception {
+        ShopOperation operation = OperationFixtures.kitRedeem(
+                "21212121-2121-2121-2121-212121212121",
+                "22222222-2222-2222-2222-222222222222", OperationFixtures.HASH_A, 1);
+        int[] effects = {0};
+        this.executor.useKitRedeemHandler((incoming, log) -> {
+            effects[0]++;
+            throw new IllegalStateException("simulated failure after grant");
+        });
+        assertEquals(OperationResultCode.UNCERTAIN, this.executor.recover(operation).getResultCode());
+        this.operationLedger.reload();
+        SemanticExecutor restarted = new SemanticExecutor(OperationFixtures.configWithFly(), this.operationLedger,
+                this.entitlementLedger, this.logger);
+        assertEquals(OperationResultCode.FAILED, restarted.process(operation).getResult().getResultCode());
+        assertEquals(0, restarted.getMockApplyCount());
+        assertEquals(1, effects[0]);
+    }
+
+    @Test
     void operationValidationRejectsMissingFields() {
         OperationParser parser = new OperationParser(OperationFixtures.configWithFly());
         ShopOperation op = new ShopOperation("op-1", "claim", OperationType.PRIVILEGE_RECONCILE.toWire(),

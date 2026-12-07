@@ -44,4 +44,9 @@ public class ForgeCommandSource implements CommandSender {
     public boolean hasPermission(String permission) {
         return this.source.hasPermission(3);
     }
+
+    @Override
+    public boolean isConsole() {
+        return this.source.getEntity() == null && this.source.hasPermission(4);
+    }
 }

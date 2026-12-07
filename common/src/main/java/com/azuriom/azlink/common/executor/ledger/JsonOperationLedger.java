@@ -68,8 +68,18 @@ public class JsonOperationLedger implements OperationLedger {
 
     @Override
     public synchronized void put(LedgerEntry entry) throws IOException {
-        this.entries.put(entry.getOperationId(), entry);
-        flush();
+        String id = entry.getOperationId();
+        LedgerEntry previous = this.entries.put(id, entry);
+        try {
+            flush();
+        } catch (IOException | RuntimeException failure) {
+            if (previous == null) {
+                this.entries.remove(id);
+            } else {
+                this.entries.put(id, previous);
+            }
+            throw failure;
+        }
     }
 
     @Override

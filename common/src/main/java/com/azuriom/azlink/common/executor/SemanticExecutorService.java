@@ -7,6 +7,8 @@ import com.azuriom.azlink.common.privileges.PrivilegeBackend;
 import com.azuriom.azlink.common.executor.client.OperationsApiClient;
 import com.azuriom.azlink.common.executor.ledger.EntitlementVersionLedger;
 import com.azuriom.azlink.common.executor.ledger.JsonOperationLedger;
+import com.azuriom.azlink.common.executor.model.OperationType;
+import com.azuriom.azlink.common.platform.PlatformType;
 import com.azuriom.azlink.common.scheduler.CancellableTask;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
@@ -94,6 +96,10 @@ public class SemanticExecutorService {
             EntitlementVersionLedger entitlementLedger = EntitlementVersionLedger.openDefault(dataDir);
             this.executor = new SemanticExecutor(this.config, operationLedger, entitlementLedger,
                     this.plugin.getLogger(), this.privilegeBackend);
+            if (this.plugin.getPlatform().getPlatformType() == PlatformType.NEOFORGE
+                    && Files.isRegularFile(dataDir.resolve("shop-recovery.json"))) {
+                this.executor.guardUnconfirmedKitCredits();
+            }
             this.executor.useKitRedeemHandler(this.kitRedeemHandler);
             this.executor.useKitCreditHandler(this.kitCreditHandler);
             this.executor.useChunkLoaderHandler(this.chunkLoaderHandler);
@@ -146,6 +152,16 @@ public class SemanticExecutorService {
 
     public ExecutorConfig getConfig() {
         return this.config;
+    }
+
+    boolean supportsRecovery(OperationType type) {
+        if (this.executor == null || this.config == null || this.plugin.isSpawnTeleportOnly()) {
+            return false;
+        }
+        return (type == OperationType.KIT_CREDIT && this.kitCreditHandler != null)
+                || (type == OperationType.KIT_REDEEM && this.kitRedeemHandler != null)
+                || ((type == OperationType.GROUP_GRANT || type == OperationType.PRIVILEGE_RECONCILE)
+                    && this.privilegeBackend != null);
     }
 
     private ExecutorConfig loadOrCreateConfig() throws IOException {

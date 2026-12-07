@@ -19,6 +19,10 @@ public interface CommandSender {
 
     boolean hasPermission(String permission);
 
+    default boolean isConsole() {
+        return false;
+    }
+
     default PlayerData toData() {
         return new PlayerData(getName(), getUuid());
     }

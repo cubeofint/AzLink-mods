@@ -4,6 +4,7 @@ import com.azuriom.azlink.common.AzLinkPlugin;
 import com.azuriom.azlink.common.chat.TextColor;
 import com.azuriom.azlink.common.chat.TextComponent;
 import com.azuriom.azlink.common.data.UserInfo;
+import com.azuriom.azlink.common.executor.ShopRecovery;
 import com.azuriom.azlink.common.users.MoneyAction;
 
 import java.io.IOException;
@@ -16,7 +17,7 @@ import java.util.stream.Collectors;
 
 public class AzLinkCommand {
 
-    private static final List<String> COMPLETIONS = Arrays.asList("status", "setup", "fetch", "coins", "money", "port", "kits");
+    private static final List<String> COMPLETIONS = Arrays.asList("status", "setup", "fetch", "coins", "money", "port", "kits", "recover");
     private static final String COINS_USAGE = "Usage: /azlink coins <add|remove|deposit|withdraw> <player> <amount>";
 
     protected final AzLinkPlugin plugin;
@@ -46,6 +47,19 @@ public class AzLinkCommand {
 
         if (args.length == 0) {
             sendUsage(sender);
+            return;
+        }
+
+        if (args[0].equalsIgnoreCase("recover")) {
+            if (!sender.isConsole()) {
+                sender.sendMessage("Use the server console for purchase recovery.");
+            } else if (args.length != 3 || !(args[1].equals("check") || args[1].equals("apply"))) {
+                sender.sendMessage("Usage: azlink recover <check|apply> <ticket.json>");
+            } else {
+                this.plugin.getScheduler().executeAsync(() ->
+                        ShopRecovery.run(this.plugin, sender,
+                                args[2], args[1].equals("apply")));
+            }
             return;
         }
 

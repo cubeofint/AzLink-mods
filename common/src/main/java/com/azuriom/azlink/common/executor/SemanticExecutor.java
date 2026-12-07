@@ -44,6 +44,7 @@ public class SemanticExecutor {
     private final Map<OperationType, OperationHandler> handlers;
 
     private int mockApplyCount;
+    private boolean guardUnconfirmedKitCredits;
 
     public SemanticExecutor(ExecutorConfig config, OperationLedger operationLedger,
                             EntitlementVersionLedger entitlementVersions, LoggerAdapter logger) {
@@ -113,15 +114,25 @@ public class SemanticExecutor {
         return this.mockApplyCount;
     }
 
+    void guardUnconfirmedKitCredits() {
+        this.guardUnconfirmedKitCredits = true;
+    }
+
     /**
      * Process one claimed operation and return the ACK payload to send.
      */
-    public ProcessedOperation process(ShopOperation operation) {
-        ExecutionResult result = processInternal(operation);
+    public synchronized ProcessedOperation process(ShopOperation operation) {
+        ExecutionResult result = processInternal(operation, false);
         logObservability(operation, result);
         AckRequest ack = buildAck(operation, result.getResultCode(),
                 result.getAppliedEntitlementVersion(), result.getMessage());
         return new ProcessedOperation(result, ack);
+    }
+
+    synchronized ExecutionResult recover(ShopOperation operation) {
+        ExecutionResult result = processInternal(operation, true);
+        logObservability(operation, result);
+        return result;
     }
 
     private AckRequest buildAck(ShopOperation operation, OperationResultCode code,
@@ -137,13 +148,16 @@ public class SemanticExecutor {
         );
     }
 
-    private ExecutionResult processInternal(ShopOperation operation) {
+    private ExecutionResult processInternal(ShopOperation operation, boolean recovery) {
         ExecutionResult validation = this.parser.validate(operation);
         if (validation.getResultCode() != OperationResultCode.SUCCEEDED) {
-            persistIfTerminalFailure(operation, validation);
+            if (!recovery) persistIfTerminalFailure(operation, validation);
             return validation.withLedgerHit(false);
         }
 
+        OperationType type = operation.getOperationType();
+        boolean reserveReceipt = recovery || (this.guardUnconfirmedKitCredits
+                && (type == OperationType.KIT_CREDIT || type == OperationType.KIT_REDEEM));
         Optional<LedgerEntry> existing = this.operationLedger.find(operation.getOperationId());
         if (existing.isPresent()) {
             LedgerEntry entry = existing.get();
@@ -157,6 +171,10 @@ public class SemanticExecutor {
                                 entry.getAppliedEntitlementVersion(),
                                 "ledger already applied")
                         .withLedgerHit(true);
+            }
+            if (reserveReceipt && entry.getResultCode() == OperationResultCode.UNCERTAIN) {
+                return ExecutionResult.of(OperationResultCode.UNCERTAIN,
+                        "Manual verification required for the previous attempt.").withLedgerHit(true);
             }
             // Prior non-success terminal: allow re-evaluation only for retryable/uncertain paths.
             if (entry.getResultCode() == OperationResultCode.RETRYABLE_FAILED
@@ -172,7 +190,6 @@ public class SemanticExecutor {
             }
         }
 
-        OperationType type = operation.getOperationType();
         if (usesPlayerVersion(type) || usesGrantVersion(type)) {
             ExecutionResult versionGate = evaluateEntitlementVersion(operation);
             if (versionGate.getResultCode() != OperationResultCode.SUCCEEDED) {
@@ -189,6 +206,12 @@ public class SemanticExecutor {
             return unsupported.withLedgerHit(false);
         }
 
+        // Reserve the original receipt before an offline grant. A crash during the grant
+        // leaves a terminal entry that both the current and previous executors respect.
+        if (reserveReceipt && !persist(operation, ExecutionResult.of(OperationResultCode.FAILED))) {
+            return ExecutionResult.of(OperationResultCode.RETRYABLE_FAILED, "Unable to reserve the recovery receipt");
+        }
+
         ExecutionResult applied;
         try {
             applied = handler.apply(operation, this.logger);
@@ -199,7 +222,7 @@ public class SemanticExecutor {
                     + operation.getOperationId() + " type=" + type, e);
             ExecutionResult uncertain = ExecutionResult.of(OperationResultCode.UNCERTAIN,
                     "handler exception: " + e.getMessage());
-            persist(operation, uncertain);
+            if (!reserveReceipt) persist(operation, uncertain);
             return uncertain.withLedgerHit(false);
         }
 
@@ -213,11 +236,14 @@ public class SemanticExecutor {
                 ExecutionResult uncertain = ExecutionResult.of(OperationResultCode.UNCERTAIN,
                         "entitlement version persist failed");
                 // Still try to record uncertain in operation ledger for observability.
-                persist(operation, uncertain);
+                if (!reserveReceipt) persist(operation, uncertain);
                 return uncertain.withLedgerHit(false);
             }
         }
 
+        if (reserveReceipt && applied.getResultCode() == OperationResultCode.UNCERTAIN) {
+            return applied.withLedgerHit(false);
+        }
         if (!persist(operation, applied)) {
             // Apply may have completed locally; never advertise retryable_failed.
             ExecutionResult uncertain = ExecutionResult.of(OperationResultCode.UNCERTAIN,
